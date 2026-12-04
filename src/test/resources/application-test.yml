@@ -1,0 +1,37 @@
+# 单元/集成测试专用配置。
+# 刻意不用 Flyway：迁移脚本里的 ENGINE=InnoDB、COMMENT、ON UPDATE CURRENT_TIMESTAMP
+# 都是 MySQL 方言，H2 不认。测试走 schema-h2.sql，靠 SchemaDriftTest 比对两边差异。
+spring:
+  datasource:
+    url: jdbc:h2:mem:flowgo;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema-h2.sql
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6380
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false   # 测试不起监听容器，避免连不上 broker 时整个上下文起不来
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+app:
+  jwt:
+    secret: test-only-secret-must-be-at-least-32-bytes-long!!
+    access-ttl-seconds: 3600
+
+logging:
+  level:
+    com.flowgo: warn
+    org.springframework: warn

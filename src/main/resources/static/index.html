@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>抢单控制台 · approval-center</title>
+<style>
+  :root { --bg:#0f1216; --panel:#161b22; --line:#293040; --fg:#d7dde7; --dim:#8b95a5;
+          --ok:#3fb950; --warn:#d29922; --err:#f85149; --accent:#388bfd; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace; }
+  header { padding:14px 18px; border-bottom:1px solid var(--line); display:flex;
+           align-items:center; gap:14px; flex-wrap:wrap; }
+  h1 { font-size:15px; margin:0; font-weight:600; }
+  .pill { padding:2px 8px; border-radius:10px; font-size:11px; border:1px solid var(--line); }
+  .pill.on { color:var(--ok); border-color:var(--ok); }
+  .pill.off { color:var(--dim); }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 420px; gap:14px; padding:14px; }
+  @media (max-width:1100px) { main { grid-template-columns:minmax(0,1fr); } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px; }
+  section + section { margin-top:14px; }
+  h2 { font-size:12px; margin:0 0 10px; color:var(--dim); font-weight:600;
+       text-transform:uppercase; letter-spacing:.06em; }
+  input, button, select { font:inherit; background:#0d1117; color:var(--fg);
+                          border:1px solid var(--line); border-radius:4px; padding:5px 9px; }
+  button { cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.danger { border-color:var(--err); color:var(--err); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line);
+           white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  th { color:var(--dim); font-weight:500; font-size:11px; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:#1c2331; }
+  tbody tr.sel { background:#1f3a5f; }
+  td.wide { max-width:260px; }
+  #log { height:260px; overflow:auto; background:#0d1117; border:1px solid var(--line);
+         border-radius:4px; padding:8px; font-size:12px; }
+  .ln { white-space:pre-wrap; word-break:break-all; }
+  .c-ok { color:var(--ok); } .c-warn { color:var(--warn); } .c-err { color:var(--err); }
+  .c-dim { color:var(--dim); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:12px; }
+  .kv b { color:var(--dim); font-weight:500; }
+  .bar { height:6px; background:#0d1117; border-radius:3px; overflow:hidden; margin-top:4px; }
+  .bar > i { display:block; height:100%; background:var(--accent); width:0; transition:width .2s; }
+  .hint { color:var(--dim); font-size:11px; margin-top:6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>抢单控制台</h1>
+  <span class="pill off" id="who">未登录</span>
+  <span class="pill off" id="health">后端 ?</span>
+  <span class="hint">零构建，同源直连，用来现场演示业务码分类与幂等</span>
+</header>
+
+<main>
+<div>
+  <section>
+    <h2>1 · 登录</h2>
+    <div class="row">
+      <input id="u" value="agent1" size="10" placeholder="用户名">
+      <input id="p" value="123456" size="10" type="password" placeholder="密码">
+      <button class="primary" id="btnLogin">登录</button>
+      <button id="btnMe">当前身份</button>
+      <span class="hint">种子账号：admin / agent1 / agent2 / agent3 / leader，密码均为 123456</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 · 待抢工单池</h2>
+    <div class="row">
+      <select id="fStatus">
+        <option value="2" selected>status=2 待抢</option>
+        <option value="3">status=3 处理中</option>
+        <option value="">全部</option>
+      </select>
+      <input id="fLimit" value="15" size="4">
+      <button id="btnList">拉取</button>
+      <span class="hint" id="listMeta">未加载</span>
+    </div>
+    <div style="margin-top:10px;max-height:300px;overflow:auto">
+      <table>
+        <thead><tr><th>id</th><th>工单号</th><th>标题</th><th>状态</th><th>处理人</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="5" class="c-dim">点「拉取」加载</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>3 · 抢单</h2>
+    <div class="row">
+      <span>目标工单 <b id="sel">未选择</b></span>
+      <button class="primary" id="btnGrab">抢这一单</button>
+      <button id="btnGrabBurst">连点 20 次（同一 X-Request-Id）</button>
+      <button id="btnRace">3 个坐席同时抢</button>
+    </div>
+    <div class="hint">「连点」验证幂等：「3 个坐席同时抢」验证互斥。两个按钮的差别就是本项目最值钱的那部分。</div>
+  </section>
+</div>
+
+<div>
+  <section>
+    <h2>结果分类</h2>
+    <div class="kv" id="stats"><b>还没有请求</b></div>
+    <div class="bar"><i id="okBar"></i></div>
+    <div class="hint" id="latency">—</div>
+  </section>
+
+  <section>
+    <h2>事件日志</h2>
+    <div id="log"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnClear">清空</button>
+      <button id="btnReset">重置统计</button>
+    </div>
+  </section>
+</div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var CODE = {
+    0:    ["抢单成功", "ok"],
+    2005: ["已被别人抢走", "warn"],
+    2006: ["坐席并发已满", "warn"],
+    2007: ["坐席未就绪", "warn"],
+    2008: ["工单不在可抢状态", "dim"],
+    2009: ["工单池已满", "warn"],
+    2010: ["缺少 X-Request-Id", "err"],
+    2011: ["DB 条件更新拒绝", "err"],
+    4003: ["Redis 不可用", "err"],
+    "-1": ["网络错误", "err"],
+    1001: ["未登录或凭证失效", "err"],
+    1003: ["无权访问", "err"]
+  };
+
+  var st = { token: "", user: null, sel: null, tally: {}, ms: [], seatTokens: {} };
+
+  function $(id) { return document.getElementById(id); }
+
+  function label(code) {
+    var c = CODE[code];
+    return c ? c[0] : "未知码 " + code;
+  }
+  function cls(code) {
+    var c = CODE[code];
+    return c ? "c-" + c[1] : "c-err";
+  }
+
+  function log(text, kind) {
+    var box = $("log");
+    var d = document.createElement("div");
+    d.className = "ln " + (kind || "");
+    var t = new Date().toISOString().substr(11, 12);
+    d.textContent = t + "  " + text;
+    box.insertBefore(d, box.firstChild);
+    while (box.childNodes.length > 400) { box.removeChild(box.lastChild); }
+  }
+
+  function api(path, opt) {
+    opt = opt || {};
+    var headers = {};
+    if (st.token) { headers["Authorization"] = "Bearer " + st.token; }
+    if (opt.requestId) { headers["X-Request-Id"] = opt.requestId; }
+    if (opt.body) { headers["Content-Type"] = "application/json"; }
+    var init = { method: opt.method || "GET", headers: headers };
+    if (opt.body) { init.body = JSON.stringify(opt.body); }
+    var t0 = (window.performance || Date).now();
+    return fetch(path, init).then(function (r) {
+      return r.text().then(function (txt) {
+        var ms = Math.round(((window.performance || Date).now() - t0));
+        var body;
+        try { body = JSON.parse(txt); } catch (e) { body = { code: -1, message: "非 JSON 响应: " + txt.substr(0, 120) }; }
+        return { http: r.status, body: body, ms: ms };
+      });
+    }).catch(function (e) {
+      return { http: 0, body: { code: -1, message: String(e && e.message || e) }, ms: 0 };
+    });
+  }
+
+  function tick(code, ms) {
+    st.tally[code] = (st.tally[code] || 0) + 1;
+    if (ms) { st.ms.push(ms); }
+    renderStats();
+  }
+
+  function renderStats() {
+    var keys = Object.keys(st.tally);
+    if (!keys.length) { $("stats").innerHTML = "<b>还没有请求</b>"; $("okBar").style.width = "0"; return; }
+    var total = 0, ok = 0;
+    keys.forEach(function (k) { total += st.tally[k]; if (k === "0") { ok = st.tally[k]; } });
+    keys.sort(function (a, b) { return st.tally[b] - st.tally[a]; });
+    var h = "";
+    keys.forEach(function (k) {
+      h += "<b>" + label(k) + "</b><span class=\"" + cls(k) + "\">" + st.tally[k] + " 次</span>";
+    });
+    h += "<b>合计</b><span>" + total + " 次</span>";
+    $("stats").innerHTML = h;
+    $("okBar").style.width = (total ? (ok * 100 / total) : 0).toFixed(1) + "%";
+    if (st.ms.length) {
+      var s = st.ms.slice().sort(function (a, b) { return a - b; });
+      var p = function (q) { return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
+      $("latency").textContent = "耗时 P50 " + p(0.5) + "ms · P95 " + p(0.95) + "ms · MAX " + s[s.length - 1]
+        + "ms（n=" + s.length + "，客户端计时，含网络）";
+    }
+  }
+
+  function setWho() {
+    var el = $("who");
+    if (st.user) {
+      el.className = "pill on";
+      el.textContent = st.user.username + " · uid=" + st.user.userId;
+    } else {
+      el.className = "pill off";
+      el.textContent = "未登录";
+    }
+  }
+
+  function doLogin(username, password) {
+    return api("/api/v1/auth/login", { method: "POST", body: { username: username, password: password } })
+      .then(function (r) {
+        if (r.body.code !== 0) {
+          log("登录失败 " + username + " → code=" + r.body.code + " " + r.body.message, "c-err");
+          return null;
+        }
+        var d = r.body.data;
+        return { token: d.token, user: { userId: d.userId, username: d.username, realName: d.realName, permissions: d.permissions } };
+      });
+  }
+
+  function health() {
+    fetch("/actuator/health").then(function (r) { return r.json(); }).then(function (j) {
+      var el = $("health");
+      el.textContent = "后端 " + (j.status || "?");
+      el.className = "pill " + (j.status === "UP" ? "on" : "off");
+    }).catch(function () {
+      var el = $("health"); el.textContent = "后端 不可达"; el.className = "pill off";
+    });
+  }
+
+  function loadTickets() {
+    if (!st.token) { log("先登录", "c-warn"); return Promise.resolve(); }
+    var stq = $("fStatus").value;
+    var size = parseInt($("fLimit").value, 10) || 15;
+    var qs = "?page=1&size=" + size + (stq ? "&status=" + stq : "");
+    return api("/api/v1/tickets" + qs).then(function (r) {
+      if (r.body.code !== 0) { log("拉取失败 → " + r.body.code + " " + r.body.message, "c-err"); return; }
+      var recs = (r.body.data && r.body.data.records) || [];
+      $("listMeta").textContent = "共 " + (r.body.data ? r.body.data.total : 0) + " 条，本页 " + recs.length + " 条，耗时 " + r.ms + "ms";
+      var tb = $("rows");
+      tb.innerHTML = "";
+      if (!recs.length) { tb.innerHTML = "<tr><td colspan=\"5\" class=\"c-dim\">没有数据</td></tr>"; return; }
+      recs.forEach(function (t) {
+        var tr = document.createElement("tr");
+        tr.innerHTML = "<td>" + t.id + "</td><td>" + esc(t.ticketNo) + "</td>"
+          + "<td class=\"wide\">" + esc(t.title) + "</td>"
+          + "<td>" + esc(t.statusName) + "</td>"
+          + "<td>" + (t.ownerId === null || t.ownerId === undefined ? "<span class=c-dim>—</span>" : t.ownerId) + "</td>";
+        tr.onclick = function () {
+          st.sel = t.id;
+          $("sel").textContent = "#" + t.id + " " + t.title;
+          Array.prototype.forEach.call(tb.children, function (x) { x.className = ""; });
+          tr.className = "sel";
+        };
+        tb.appendChild(tr);
+      });
+    });
+  }
+
+  function esc(s) {
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function rid() {
+    var c = window.crypto || window.msCrypto;
+    if (c && c.randomUUID) { return c.randomUUID(); }
+    return "r-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+  }
+
+  function grab(ticketId, requestId, token) {
+    var headers = {};
+    if (token || st.token) { headers["Authorization"] = "Bearer " + (token || st.token); }
+    headers["X-Request-Id"] = requestId;
+    var t0 = (window.performance || Date).now();
+    return fetch("/api/v1/tickets/" + ticketId + "/grab", { method: "POST", headers: headers })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var ms = Math.round(((window.performance || Date).now() - t0));
+        tick(j.code, ms);
+        return { code: j.code, message: j.message, traceId: j.traceId, ms: ms };
+      })
+      .catch(function (e) {
+        tick("-1", 0);
+        return { code: -1, message: String(e && e.message || e), traceId: "", ms: 0 };
+      });
+  }
+
+  function needSelection() {
+    if (!st.token) { log("先登录", "c-warn"); return true; }
+    if (!st.sel) { log("先在列表里点一行选中工单", "c-warn"); return true; }
+    return false;
+  }
+
+  $("btnLogin").onclick = function () {
+    doLogin($("u").value.trim(), $("p").value).then(function (r) {
+      if (!r) { return; }
+      st.token = r.token; st.user = r.user;
+      setWho();
+      log("登录成功 " + r.user.username + "（uid=" + r.user.userId + "，权限 " + (r.user.permissions || []).length + " 项）", "c-ok");
+      loadTickets();
+    });
+  };
+
+  $("btnMe").onclick = function () {
+    api("/api/v1/auth/me").then(function (r) {
+      log("/auth/me → " + r.body.code + " " + JSON.stringify(r.body.data), r.body.code === 0 ? "c-ok" : "c-err");
+    });
+  };
+
+  $("btnList").onclick = function () { loadTickets(); };
+
+  $("btnGrab").onclick = function () {
+    if (needSelection()) { return; }
+    var req = rid();
+    log("抢 #" + st.sel + " requestId=" + req, "c-dim");
+    grab(st.sel, req).then(function (r) {
+      log("→ " + label(r.code) + "（" + r.ms + "ms，traceId=" + r.traceId + "）", cls(r.code));
+    });
+  };
+
+  $("btnGrabBurst").onclick = function () {
+    if (needSelection()) { return; }
+    var req = rid();
+    var ticket = st.sel;
+    var chain = Promise.resolve();
+    var seq = [];
+    log("同一 X-Request-Id 连打 20 次，requestId=" + req + " ticket=#" + ticket, "c-dim");
+    for (var i = 0; i < 20; i++) {
+      chain = chain.then(function () {
+        return grab(ticket, req).then(function (r) { seq.push(r.code); });
+      });
+    }
+    chain.then(function () {
+      var okN = seq.filter(function (c) { return c === 0; }).length;
+      log("20 次结果：成功码出现 " + okN + " 次，分布 " + JSON.stringify(count(seq)), "c-ok");
+      log("对照：去数据库看 ticket_grab_record 里这张单只会多 1 行 —— 幂等键把重复请求压成一次执行", "c-dim");
+    });
+  };
+
+  function count(arr) {
+    var m = {};
+    arr.forEach(function (c) { m[c] = (m[c] || 0) + 1; });
+    return m;
+  }
+
+  function seatToken(name) {
+    if (st.seatTokens[name]) { return Promise.resolve(st.seatTokens[name]); }
+    return doLogin(name, "123456").then(function (r) {
+      if (!r) { return null; }
+      st.seatTokens[name] = r.token;
+      return r.token;
+    });
+  }
+
+  $("btnRace").onclick = function () {
+    if (!st.sel) { log("先在列表里点一行选中工单", "c-warn"); return; }
+    var ticket = st.sel;
+    var seats = ["agent1", "agent2", "agent3"];
+    log("3 个坐席抢同一张 #" + ticket, "c-dim");
+    Promise.all(seats.map(seatToken)).then(function (tokens) {
+      var calls = seats.map(function (name, i) {
+        if (!tokens[i]) { return Promise.resolve({ code: -2, ms: 0, traceId: "" }); }
+        return grab(ticket, rid(), tokens[i]).then(function (r) {
+          log("  " + name + " → " + label(r.code) + "（" + r.ms + "ms）", cls(r.code));
+          return r;
+        });
+      });
+      return Promise.all(calls).then(function (all) {
+        var okN = all.filter(function (r) { return r.code === 0; }).length;
+        log("3 个坐席里成功 " + okN + " 个" + (okN === 1 ? " —— 互斥成立" : okN === 0 ? "（这张单可能已被抢或不可抢）" : " —— 出问题了，去查！"),
+            okN === 1 ? "c-ok" : "c-warn");
+      });
+    });
+  };
+
+  $("btnClear").onclick = function () { $("log").innerHTML = ""; };
+  $("btnReset").onclick = function () { st.tally = {}; st.ms = []; renderStats(); log("统计已重置", "c-dim"); };
+
+  health();
+  setWho();
+  log("控制台就绪。先登录，再拉列表，再抢单。", "c-dim");
+}());
+</script>
+</body>
+</html>

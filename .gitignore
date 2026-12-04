@@ -1,0 +1,42 @@
+# ---- 构建产物 ----
+target/
+!.mvn/wrapper/maven-wrapper.jar
+build/
+out/
+*.jar
+*.war
+*.class
+
+# ---- IDE ----
+.idea/
+*.iml
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+*.swp
+
+# ---- 运行时数据 ----
+data/
+logs/
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# ---- 本地配置（可能含账号密码，绝不入库）----
+application-local.yml
+application-load.yml
+application-load2.yml
+application-load3.yml
+.env
+.env.local
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 压测临时产物 ----
+scripts/*.tmp
+cp.txt
